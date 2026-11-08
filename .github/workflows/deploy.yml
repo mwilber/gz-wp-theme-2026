@@ -3,13 +3,8 @@ name: Deploy GreenZeta 2026
 on:
   push:
     branches:
-      - '**'
+      - master
   workflow_dispatch:
-    inputs:
-      branch:
-        description: Branch to deploy from origin
-        required: true
-        type: string
 
 permissions: {}
 
@@ -19,14 +14,21 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name != 'push' || !github.event.deleted
+    # Keep production on master, including manual runs selected from another ref.
+    if: >-
+      github.repository == 'mwilber/gz-wp-theme-2026' &&
+      github.event.repository.fork == false &&
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && !github.event.deleted))
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 10
     steps:
       - name: Update the server checkout over SSH
         shell: bash
         env:
-          DEPLOY_BRANCH: ${{ github.event_name == 'push' && github.ref_name || inputs.branch }}
+          DEPLOY_BRANCH: master
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}

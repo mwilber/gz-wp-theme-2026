@@ -49,7 +49,7 @@ This theme showcases a card-based WordPress layout with a full-width visual envi
 
 ## Deployment
 
-`.github/workflows/deploy.yml` updates the existing DreamHost theme checkout over SSH on port 22. Configure these GitHub repository Actions secrets:
+`.github/workflows/deploy.yml` updates the existing DreamHost theme checkout over SSH on port 22. Before enabling deployment, create a GitHub environment named `production`, select **Selected branches and tags**, and allow only the `master` branch. Store these Actions secrets in that environment, removing any repository-level copies after replacement:
 
 | Secret | Value |
 | --- | --- |
@@ -61,9 +61,13 @@ This theme showcases a card-based WordPress layout with a full-width visual envi
 
 The server checkout must already have an `origin` remote and unattended SSH access to fetch this GitHub repository, using its separate server-to-GitHub key.
 
-Pushes to any branch containing the workflow deploy that branch to the same website. Tag pushes and branch deletions do not deploy. For a manual deployment, publish the workflow on the default branch (`master`), then select **Actions → Deploy GreenZeta 2026 → Run workflow** and enter the target branch in the `branch` input. Existing branches must receive the workflow before their pushes can trigger automatic deployment. See [GitHub's workflow syntax reference](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) for trigger details.
+Only pushes to `master` in `mwilber/gz-wp-theme-2026` deploy automatically. The deployment job requires that exact repository, a non-fork repository payload, and `refs/heads/master`. Other branches, tags, and branch deletions do not deploy. Manual runs remain available through **Actions → Deploy GreenZeta 2026 → Run workflow**, with `master` selected; there is no arbitrary branch input.
 
-Deployments share a concurrency group, verify SSH host keys, and update with fast-forward merges. Tracked server edits or target-branch commits absent from origin stop deployment; Git also refuses to overwrite conflicting untracked files. The deployed commit is the requested branch tip when the job fetches it. This updates files in place; no build, database migration, or service restart is configured.
+Environment restrictions and environment-scoped secrets are essential: someone with write access can change workflow conditions on another branch. A workflow condition alone does not protect repository-level secrets. Protect `master` against unauthorized changes, including changes to `.github/workflows/`. GitHub can automatically create an unprotected environment if a workflow names one that does not exist, so configure `production` before enabling deployment. See [GitHub's environment documentation](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
+
+The deployment workflow was disabled on GitHub on November 7, 2026 after unauthorized `zz50641probe` branch pushes deployed a PHP file that attempted to expose WordPress credentials and scan the hosting account for secrets. A later `zz50641restore` run deployed the original commit, but server integrity and credential exposure remain unverified. Keep deployment disabled until the unauthorized access is revoked, potentially exposed credentials are rotated, the hosting account is inspected, and the production environment and updated workflow are configured. Older workflow versions on other branches remain a risk while repository-level deployment secrets exist. Fork owners can run copies in their own repositories, but do not inherit this repository's Actions secrets.
+
+Deployments share a concurrency group, verify SSH host keys, and update with fast-forward merges. Tracked server edits or target-branch commits absent from origin stop deployment; Git also refuses to overwrite conflicting untracked files. The deployed commit is the `master` branch tip when the job fetches it. This updates files in place; no build, database migration, or service restart is configured.
 
 ## Custom Meta in the REST API
 
