@@ -1,0 +1,67 @@
+name: Deploy theme to dev
+
+# Every push to master deploys to dev.greenzeta.com only.
+# Production is never deployed from GitHub: it is released by hand from
+# Matt's Mac with scripts/release-prod.sh. Nothing in this repo or its
+# settings should ever hold a production credential.
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: greenzeta-dev-theme-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-dev:
+    if: >-
+      github.repository == 'mwilber/gz-wp-theme-2026' &&
+      github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    # Environment limited to the master branch in repo settings. The key
+    # lives ONLY in this environment, never as a repository secret.
+    environment: greenzeta-dev
+    timeout-minutes: 10
+    steps:
+      - name: Check out the pushed commit
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Build the theme package
+        run: |
+          set -euo pipefail
+          # .gitattributes export-ignore keeps docs and CI files out.
+          git archive --format=tar.gz -o "$RUNNER_TEMP/theme.tar.gz" "$GITHUB_SHA"
+          tar -tzf "$RUNNER_TEMP/theme.tar.gz" | sort
+
+      - name: Send it to dev
+        env:
+          SSH_KEY: ${{ secrets.GREENZETA_DEV_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.GREENZETA_DEV_KNOWN_HOSTS }}
+          SSH_USER: ${{ vars.GREENZETA_DEV_SSH_USER }}
+          SSH_HOST: ${{ vars.GREENZETA_DEV_SSH_HOST }}
+        run: |
+          set -euo pipefail
+          : "${SSH_KEY:?Missing GREENZETA_DEV_DEPLOY_SSH_KEY secret in the greenzeta-dev environment}"
+          : "${KNOWN_HOSTS:?Missing GREENZETA_DEV_KNOWN_HOSTS variable}"
+          : "${SSH_USER:?Missing GREENZETA_DEV_SSH_USER variable}"
+          : "${SSH_HOST:?Missing GREENZETA_DEV_SSH_HOST variable}"
+          umask 077
+          d=$(mktemp -d "$RUNNER_TEMP/ssh.XXXXXX")
+          trap 'rm -rf "$d"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$d/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$d/known_hosts"
+          # The server ignores what we ask to run: this key is locked to
+          # ~/bin/gz-theme-receive, which reads the package from stdin.
+          # The commit id is passed only for its log.
+          ssh -T -i "$d/key" \
+            -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$d/known_hosts" \
+            -o ConnectTimeout=15 \
+            "$SSH_USER@$SSH_HOST" "$GITHUB_SHA" < "$RUNNER_TEMP/theme.tar.gz"

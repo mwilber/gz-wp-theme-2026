@@ -49,25 +49,32 @@ This theme showcases a card-based WordPress layout with a full-width visual envi
 
 ## Deployment
 
-`.github/workflows/deploy.yml` updates the existing DreamHost theme checkout over SSH on port 22. Before enabling deployment, create a GitHub environment named `production`, select **Selected branches and tags**, and allow only the `master` branch. Store these Actions secrets in that environment, removing any repository-level copies after replacement:
+`.github/workflows/deploy-dev.yml` automatically deploys every push to `master` to **dev.greenzeta.com**. Other branches and tags do not deploy. You can also run **Actions → Deploy theme to dev → Run workflow** with `master` selected. Jobs use the `greenzeta-dev` environment, which must allow only `master` and have no required reviewers or wait timer so deployment runs automatically.
 
-| Secret | Value |
-| --- | --- |
-| `DEPLOY_SSH_KEY` | Complete private key for Actions to log into DreamHost. |
-| `DEPLOY_KNOWN_HOSTS` | Verified SSH known-hosts entry for the DreamHost server. |
-| `DEPLOY_USER` | DreamHost SSH username. |
-| `DEPLOY_DOMAIN` | SSH hostname only, without a URL scheme, username, port, or path. |
-| `DEPLOY_PATH` | Existing theme repository checkout on the server, preferably an absolute path. A leading `~/` is also supported. |
+The completed server and GitHub setup uses these environment-scoped values:
 
-The server checkout must already have an `origin` remote and unattended SSH access to fetch this GitHub repository, using its separate server-to-GitHub key.
+| Type | Name | Value |
+| --- | --- | --- |
+| Secret | `GREENZETA_DEV_DEPLOY_SSH_KEY` | Dev SSH private key, restricted on the server to `~/bin/gz-theme-receive`. |
+| Variable | `GREENZETA_DEV_SSH_HOST` | Dev server SSH hostname or IP address. |
+| Variable | `GREENZETA_DEV_SSH_USER` | Dev server SSH username. |
+| Variable | `GREENZETA_DEV_KNOWN_HOSTS` | Verified SSH known-hosts entry for the dev server. |
 
-Only pushes to `master` in `mwilber/gz-wp-theme-2026` deploy automatically. The deployment job requires that exact repository, a non-fork repository payload, and `refs/heads/master`. Other branches, tags, and branch deletions do not deploy. Manual runs remain available through **Actions → Deploy GreenZeta 2026 → Run workflow**, with `master` selected; there is no arbitrary branch input.
+The workflow checks out the triggering commit with a pinned action and read-only repository access, packages it with `git archive`, and streams it over verified SSH. The server's forced command installs the package and keeps the last five previous releases in `~/theme-releases/`. Deployments run one at a time. `.gitattributes` excludes docs, CI files, scripts, and development metadata from the package; the server does not need GitHub fetch access. No build, database migration, or service restart is configured.
 
-Environment restrictions and environment-scoped secrets are essential: someone with write access can change workflow conditions on another branch. A workflow condition alone does not protect repository-level secrets. Protect `master` against unauthorized changes, including changes to `.github/workflows/`. GitHub can automatically create an unprotected environment if a workflow names one that does not exist, so configure `production` before enabling deployment. See [GitHub's environment documentation](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
+Production releases run only from Matt's Mac with the local, Git-ignored `scripts/release-prod.sh <tag>`. The supplied `scripts/server/gz-theme-receive` reference copy is also local and ignored. Keep these files from the deployment ZIP when setting up another checkout; neither is stored in Git or shipped with the theme. The release script is executable, and the server copy belongs outside the web root at `~/bin/gz-theme-receive`, with `SITE_DIR` set for that server.
 
-The deployment workflow was disabled on GitHub on November 7, 2026 after unauthorized `zz50641probe` branch pushes deployed a PHP file that attempted to expose WordPress credentials and scan the hosting account for secrets. A later `zz50641restore` run deployed the original commit, but server integrity and credential exposure remain unverified. Keep deployment disabled until the unauthorized access is revoked, potentially exposed credentials are rotated, the hosting account is inspected, and the production environment and updated workflow are configured. Older workflow versions on other branches remain a risk while repository-level deployment secrets exist. Fork owners can run copies in their own repositories, but do not inherit this repository's Actions secrets.
+To release, configure the Mac's `gz-prod` SSH host (or set `GZ_PROD_SSH_HOST` locally), create and push a release tag, then run:
 
-Deployments share a concurrency group, verify SSH host keys, and update with fast-forward merges. Tracked server edits or target-branch commits absent from origin stop deployment; Git also refuses to overwrite conflicting untracked files. The deployed commit is the `master` branch tip when the job fetches it. This updates files in place; no build, database migration, or service restart is configured.
+```sh
+git tag -a v2026.12.24 -m 'Release GreenZeta theme'
+git push origin v2026.12.24
+scripts/release-prod.sh v2026.12.24
+```
+
+The script fetches tags and `master`, checks that the tagged commit belongs to `origin/master`, lists the package, and requires you to type the tag again before sending it. Production credentials stay on the Mac; GitHub has no production secret, environment, or workflow. The `greenzeta-dev` environment holds the only deploy key; repository-level Actions secrets remain empty.
+
+The November 2026 probe deployments prompted the deployment hardening; the replacement limits GitHub deployment to dev.
 
 ## Custom Meta in the REST API
 

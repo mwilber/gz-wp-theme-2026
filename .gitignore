@@ -1,0 +1,5 @@
+.DS_Store
+
+# Deployment scripts are local-only; keep them out of Git.
+/scripts/release-prod.sh
+/scripts/server/gz-theme-receive
