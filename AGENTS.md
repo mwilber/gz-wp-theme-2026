@@ -60,3 +60,5 @@ GitHub Actions deployment lives in `.github/workflows/deploy-dev.yml`. Pushes to
 Production releases run only from Matt's Mac using `scripts/release-prod.sh <tag>`, with the local `gz-prod` SSH host (or `GZ_PROD_SSH_HOST` override). The script verifies tag ancestry on `origin/master` and requires tag confirmation. Both `scripts/release-prod.sh` (executable) and `scripts/server/gz-theme-receive` are local, Git-ignored files supplied by the deployment ZIP; preserve them separately for new checkouts. Install the server script outside the web root with `SITE_DIR` set for each server. Do not create production secrets, environments, or workflows in GitHub. See the README for release steps.
 
 The November 2026 probe deployments prompted the deployment hardening; the replacement limits GitHub deployment to dev.
+
+Content promotion uses the executable, local, Git-ignored `scripts/promote-dev-to-prod.sh` from the promotion ZIP, run manually from Matt's Mac. `--dry-run` previews changes. Keep its setup instructions from the ZIP for new checkouts; content promotion has no CI integration.

@@ -76,6 +76,8 @@ The script fetches tags and `master`, checks that the tagged commit belongs to `
 
 The November 2026 probe deployments prompted the deployment hardening; the replacement limits GitHub deployment to dev.
 
+Content promotion runs manually from Matt's Mac with the local, Git-ignored `scripts/promote-dev-to-prod.sh` (`--dry-run` previews the changes); preserve the script and setup instructions from the promotion ZIP for new checkouts.
+
 ## Custom Meta in the REST API
 
 The theme registers the following single-value fields on `init` in `functions.php`. They appear under `meta` in `/wp-json/wp/v2/` responses and accept updates through the same property. Each registration retains its existing sanitizer and explicitly authorizes users with `edit_posts`, including Editors. WordPress also checks permission to edit the specific item. These fields are readable in public REST responses for public items, so keep their values suitable for public display.
