@@ -16,6 +16,7 @@ No styles yet. This file exists to register the theme.
 
 :root {
   --brand-green: #7bb951;
+  --header-bar: #ef6f61;
   --ink: #101318;
   --paper: #ffffff;
   --muted: #6f7480;
@@ -104,7 +105,7 @@ a {
 }
 
 .site-header {
-  background: var(--brand-green);
+  background: var(--header-bar);
   color: #0d2b10;
   height: 40px;
   position: relative;
@@ -277,7 +278,7 @@ a {
   top: 40px;
   left: 0;
   right: 0;
-  background: var(--brand-green);
+  background: var(--header-bar);
   border-bottom: 1px solid rgba(13, 43, 16, 0.25);
   padding: 16px 20px 20px;
   box-shadow: 0 12px 24px rgba(16, 19, 24, 0.16);
