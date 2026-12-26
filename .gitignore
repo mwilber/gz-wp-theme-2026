@@ -1,5 +1,1 @@
 .DS_Store
-
-# Deployment scripts are local-only; keep them out of Git.
-/scripts/server/gz-theme-receive
-/scripts/promote-dev-to-prod.sh

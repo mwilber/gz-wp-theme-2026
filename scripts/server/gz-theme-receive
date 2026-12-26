@@ -1,0 +1,72 @@
+#!/bin/bash
+# gz-theme-receive: installs a GreenZeta theme package read from stdin.
+# Lives OUTSIDE the web root at ~/bin/gz-theme-receive (chmod 700).
+# On dev it is the forced command for the GitHub Actions deploy key, so that key
+# can do nothing except hand this script a .tar.gz. On prod, Matt runs it from
+# his Mac through scripts/release-prod.sh.
+set -euo pipefail
+umask 022
+
+# ---- Settings: edit these two lines for each server ----
+SITE_DIR="$HOME/dev.greenzeta.com"          # prod: the prod site folder
+THEME_SLUG="greenzetatwentysix"
+# ---------------------------------------------------------
+THEMES_DIR="$SITE_DIR/wp-content/themes"
+LIVE_DIR="$THEMES_DIR/$THEME_SLUG"
+RELEASES="$HOME/theme-releases"              # same filesystem, not web-served
+KEEP=5                                       # old releases kept for rollback
+MAX_BYTES=$((50 * 1024 * 1024))
+
+die() { echo "gz-theme-receive: $*" >&2; exit 1; }
+
+# Commit id for the log only: from $1 (manual) or the ssh command (forced).
+ref="${1:-${SSH_ORIGINAL_COMMAND:-}}"
+ref="${ref##* }"
+[[ "$ref" =~ ^[0-9a-f]{7,40}$ ]] || ref="unknown"
+
+[[ -d "$THEMES_DIR" ]] || die "themes folder not found: $THEMES_DIR"
+mkdir -p "$RELEASES"
+exec 9>"$RELEASES/.lock"
+flock -n 9 || die "another deploy is running"
+
+stamp="$(date -u +%Y%m%dT%H%M%SZ)-${ref:0:12}"
+work="$(mktemp -d "$RELEASES/.incoming.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+# 1. Read the package with a size cap.
+head -c $((MAX_BYTES + 1)) > "$work/pkg.tar.gz"
+size=$(stat -c %s "$work/pkg.tar.gz")
+(( size > 0 )) || die "empty package"
+(( size <= MAX_BYTES )) || die "package larger than $MAX_BYTES bytes"
+
+# 2. Refuse absolute paths and .. before extracting anything.
+tar -tzf "$work/pkg.tar.gz" > "$work/list" || die "not a valid .tar.gz"
+if grep -Eq '^/|(^|/)\.\.(/|$)' "$work/list"; then die "unsafe path in package"; fi
+
+mkdir "$work/theme"
+tar -xzf "$work/pkg.tar.gz" -C "$work/theme" --no-same-owner --no-same-permissions
+
+# 3. Only plain files and folders, no dotfiles (.htaccess, .user.ini, ...).
+bad=$(find "$work/theme" -mindepth 1 \( ! -type f ! -type d -o -name '.*' \) -print -quit)
+[[ -z "$bad" ]] || die "package contains a link, special file or dotfile: ${bad#"$work/theme/"}"
+[[ -f "$work/theme/style.css" && -f "$work/theme/functions.php" ]] || die "package is not the theme (style.css or functions.php missing)"
+grep -q 'Theme Name: GreenZeta 2026' "$work/theme/style.css" || die "style.css is not GreenZeta 2026"
+
+find "$work/theme" -type d -exec chmod 755 {} +
+find "$work/theme" -type f -exec chmod 644 {} +
+
+# 4. Swap it in. The old copy is kept in ~/theme-releases for rollback.
+mv "$work/theme" "$RELEASES/$stamp.new"
+if [[ -e "$LIVE_DIR" ]]; then
+  mv "$LIVE_DIR" "$RELEASES/$stamp.previous"
+fi
+mv "$RELEASES/$stamp.new" "$LIVE_DIR"
+
+# 5. Prune old copies and log.
+shopt -s nullglob
+old=("$RELEASES"/*.previous)          # names start with a UTC timestamp, so glob order is oldest first
+if (( ${#old[@]} > KEEP )); then
+  rm -rf -- "${old[@]:0:${#old[@]}-KEEP}"
+fi
+printf '%s deployed %s (%s bytes)\n' "$(date -u +%FT%TZ)" "$ref" "$size" >> "$RELEASES/deploy.log"
+echo "Deployed $ref to $LIVE_DIR"

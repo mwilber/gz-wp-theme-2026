@@ -62,7 +62,7 @@ The completed server and GitHub setup uses these environment-scoped values:
 
 The workflow checks out the triggering commit with a pinned action and read-only repository access, packages it with `git archive`, and streams it over verified SSH. The server's forced command installs the package and keeps the last five previous releases in `~/theme-releases/`. Deployments run one at a time. `.gitattributes` excludes docs, CI files, scripts, and development metadata from the package; the server does not need GitHub fetch access. No build, database migration, or service restart is configured.
 
-Production releases run only from Matt's Mac with the local, Git-ignored `scripts/release-prod.sh <tag>`. The supplied `scripts/server/gz-theme-receive` reference copy is also local and ignored. Keep these files from the deployment ZIP when setting up another checkout; neither is stored in Git or shipped with the theme. The release script is executable, and the server copy belongs outside the web root at `~/bin/gz-theme-receive`, with `SITE_DIR` set for that server.
+Production releases run only from Matt's Mac with `scripts/release-prod.sh <tag>`. Deployment scripts and the `scripts/server/gz-theme-receive` reference copy are tracked in Git and excluded from deployed theme packages by `.gitattributes`. The release script is executable, and the server copy belongs outside the web root at `~/bin/gz-theme-receive`, with `SITE_DIR` set for that server.
 
 To release, configure the Mac's `gz-prod` SSH host (or set `GZ_PROD_SSH_HOST` locally), create and push a release tag, then run:
 
@@ -76,7 +76,7 @@ The script fetches tags and `master`, checks that the tagged commit belongs to `
 
 The November 2026 probe deployments prompted the deployment hardening; the replacement limits GitHub deployment to dev.
 
-Content promotion runs manually from Matt's Mac with the local, Git-ignored `scripts/promote-dev-to-prod.sh` (`--dry-run` previews the changes); preserve the script and setup instructions from the promotion ZIP for new checkouts.
+Content promotion runs manually from Matt's Mac with the tracked `scripts/promote-dev-to-prod.sh` (`--dry-run` previews the changes); keep the setup instructions from the promotion ZIP for new checkouts. The script is excluded from deployed theme packages.
 
 ## Custom Meta in the REST API
 
