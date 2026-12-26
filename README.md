@@ -49,7 +49,9 @@ This theme showcases a card-based WordPress layout with a full-width visual envi
 
 ## Deployment
 
-`.github/workflows/deploy-dev.yml` automatically deploys every push to `master` to **dev.greenzeta.com**. Other branches and tags do not deploy. You can also run **Actions → Deploy theme to dev → Run workflow** with `master` selected. Jobs use the `greenzeta-dev` environment, which must allow only `master` and have no required reviewers or wait timer so deployment runs automatically.
+`.github/workflows/deploy-dev.yml` deploys pushes to `master` and single-level `feature/*` branches (for example, `feature/header`) to **dev.greenzeta.com**. Nested feature branches, other branches, tags, forks, and branch deletions do not deploy. Manual **Run workflow** is unavailable. Both the original actor and the triggering actor must be `mwilber` or `cursor[bot]`. This account check is an additional guard; trusted repository write access is the main boundary because workflow writers can change the check.
+
+In GitHub Settings → Environments → `greenzeta-dev`, allow exactly the branch rules `master` and `feature/*`, without tag rules, required reviewers, or a wait timer. Feature deploys cannot use the environment until its branch rule is added. Existing feature branches must include the updated workflow before their pushes can deploy.
 
 The completed server and GitHub setup uses these environment-scoped values:
 
@@ -60,7 +62,7 @@ The completed server and GitHub setup uses these environment-scoped values:
 | Variable | `GREENZETA_DEV_SSH_USER` | Dev server SSH username. |
 | Variable | `GREENZETA_DEV_KNOWN_HOSTS` | Verified SSH known-hosts entry for the dev server. |
 
-The workflow checks out the triggering commit with a pinned action and read-only repository access, packages it with `git archive`, and streams it over verified SSH. The server's forced command installs the package and keeps the last five previous releases in `~/theme-releases/`. Deployments run one at a time. `.gitattributes` excludes docs, CI files, scripts, and development metadata from the package; the server does not need GitHub fetch access. No build, database migration, or service restart is configured.
+The workflow checks out the triggering commit with a pinned action and read-only repository access, packages it with `git archive`, and streams it over verified SSH. The server's forced command installs the package and keeps the last five previous releases in `~/theme-releases/`. Deployments share one concurrency group; a newer push cancels a deployment still in progress. The updated receiver waits for the deployment lock and restores the previous theme if interrupted during the swap. `.gitattributes` excludes docs, CI files, scripts, and development metadata from the package; the server does not need GitHub fetch access. No build, database migration, or service restart is configured.
 
 Production releases run only from Matt's Mac with `scripts/release-prod.sh <tag>`. Deployment scripts and the `scripts/server/gz-theme-receive` reference copy are tracked in Git and excluded from deployed theme packages by `.gitattributes`. The release script is executable, and the server copy belongs outside the web root at `~/bin/gz-theme-receive`, with `SITE_DIR` set for that server.
 
@@ -72,7 +74,11 @@ git push origin v2026.12.24
 scripts/release-prod.sh v2026.12.24
 ```
 
-The script fetches tags and `master`, checks that the tagged commit belongs to `origin/master`, lists the package, and requires you to type the tag again before sending it. Production credentials stay on the Mac; GitHub has no production secret, environment, or workflow. The `greenzeta-dev` environment holds the only deploy key; repository-level Actions secrets remain empty.
+Release tags must start with a letter or digit, contain only letters, digits, dots, dashes and underscores, have no consecutive dots, and be at most 200 characters. The script fetches tags and `master`, checks that the tagged commit belongs to `origin/master`, lists the package, and requires you to type the tag again before sending it. Production credentials stay on the Mac; GitHub has no production secret, environment, or workflow. The `greenzeta-dev` environment holds the only deploy key; repository-level Actions secrets remain empty.
+
+Dev displays the installed branch and short commit in a page-head comment (`<!-- gz-theme: feature/header @ abc1234 -->`) and an administrator-only admin-bar item. The tracked receiver reference must be installed separately at `~/bin/gz-theme-receive` on dev, preserving its existing `SITE_DIR` and forced-command key restriction. It writes `deployed.txt` at install time and removes any marker supplied in the package. The marker is ignored by Git; `inc/deployed-marker.php` reads it. Old receivers still install packages but do not write markers. Release-tag markers do not display either indicator. Updating the production receiver is optional; preserve its production `SITE_DIR` if updating it.
+
+Deleting a feature branch does not redeploy dev. Push to `master` to put it back on dev (use an empty commit if necessary). Each feature deployment replaces the shared dev theme.
 
 The November 2026 probe deployments prompted the deployment hardening; the replacement limits GitHub deployment to dev.
 

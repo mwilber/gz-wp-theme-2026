@@ -1,29 +1,41 @@
 name: Deploy theme to dev
 
-# Every push to master deploys to dev.greenzeta.com only.
+# Pushes to master and to feature/* branches deploy to dev.greenzeta.com only.
 # Production is never deployed from GitHub: it is released by hand from
 # Matt's Mac with scripts/release-prod.sh. Nothing in this repo or its
 # settings should ever hold a production credential.
 
 on:
   push:
-    branches: [master]
-  workflow_dispatch:
+    branches:
+      - master
+      - 'feature/*'
 
 permissions:
   contents: read
 
+# One deploy at a time. A newer push cancels the one in progress, so the
+# latest push wins. The receiver swaps the theme with renames and puts the
+# old copy back if it is interrupted between the two.
 concurrency:
   group: greenzeta-dev-theme-deploy
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   deploy-dev:
+    # Only Matt's account and the Cursor GitHub App bot may deploy.
+    # Never from a fork, and never for a deleted branch (GitHub reports a
+    # branch deletion as a push whose commit is the default branch tip).
     if: >-
       github.repository == 'mwilber/gz-wp-theme-2026' &&
-      github.ref == 'refs/heads/master'
+      github.event_name == 'push' &&
+      github.event.repository.fork == false &&
+      github.event.deleted == false &&
+      startsWith(github.ref, 'refs/heads/') &&
+      (github.actor == 'mwilber' || github.actor == 'cursor[bot]') &&
+      (github.triggering_actor == 'mwilber' || github.triggering_actor == 'cursor[bot]')
     runs-on: ubuntu-latest
-    # Environment limited to the master branch in repo settings. The key
+    # Environment limited to master and feature/* in repo settings. The key
     # lives ONLY in this environment, never as a repository secret.
     environment: greenzeta-dev
     timeout-minutes: 10
@@ -46,22 +58,32 @@ jobs:
           KNOWN_HOSTS: ${{ vars.GREENZETA_DEV_KNOWN_HOSTS }}
           SSH_USER: ${{ vars.GREENZETA_DEV_SSH_USER }}
           SSH_HOST: ${{ vars.GREENZETA_DEV_SSH_HOST }}
+          DEPLOY_BRANCH: ${{ github.ref_name }}
+          DEPLOY_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           : "${SSH_KEY:?Missing GREENZETA_DEV_DEPLOY_SSH_KEY secret in the greenzeta-dev environment}"
           : "${KNOWN_HOSTS:?Missing GREENZETA_DEV_KNOWN_HOSTS variable}"
           : "${SSH_USER:?Missing GREENZETA_DEV_SSH_USER variable}"
           : "${SSH_HOST:?Missing GREENZETA_DEV_SSH_HOST variable}"
+          # Only plain branch names and a full commit id are sent.
+          if [[ ! "$DEPLOY_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ ]] ||
+             [[ "$DEPLOY_BRANCH" == *..* || "$DEPLOY_BRANCH" == *//* || "$DEPLOY_BRANCH" == */ ]]; then
+            echo "::error::Branch name has characters the receiver will not accept: $DEPLOY_BRANCH"
+            exit 1
+          fi
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Unexpected commit id"; exit 1; }
           umask 077
           d=$(mktemp -d "$RUNNER_TEMP/ssh.XXXXXX")
           trap 'rm -rf "$d"' EXIT
           printf '%s\n' "$SSH_KEY" > "$d/key"
           printf '%s\n' "$KNOWN_HOSTS" > "$d/known_hosts"
           # The server ignores what we ask to run: this key is locked to
-          # ~/bin/gz-theme-receive, which reads the package from stdin.
-          # The commit id is passed only for its log.
+          # ~/bin/gz-theme-receive, which reads the package from stdin and
+          # reads the requested command ("<branch> <sha>") from
+          # SSH_ORIGINAL_COMMAND to write the deployed-theme marker.
           ssh -T -i "$d/key" \
             -o IdentitiesOnly=yes -o BatchMode=yes \
             -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$d/known_hosts" \
             -o ConnectTimeout=15 \
-            "$SSH_USER@$SSH_HOST" "$GITHUB_SHA" < "$RUNNER_TEMP/theme.tar.gz"
+            "$SSH_USER@$SSH_HOST" "$DEPLOY_BRANCH $DEPLOY_SHA" < "$RUNNER_TEMP/theme.tar.gz"

@@ -3,6 +3,8 @@
  * Theme functions and setup.
  */
 
+require_once get_template_directory() . '/inc/deployed-marker.php';
+
 function greenzeta_2026_setup() {
   load_theme_textdomain( 'greenzeta-2026' );
 

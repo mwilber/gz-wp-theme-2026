@@ -4,6 +4,15 @@
 # On dev it is the forced command for the GitHub Actions deploy key, so that key
 # can do nothing except hand this script a .tar.gz. On prod, Matt runs it from
 # his Mac through scripts/release-prod.sh.
+#
+# Deployed-theme marker (optional). The sender may say what it is deploying:
+#   dev, GitHub Actions:  the ssh command is "<branch> <sha>", read from
+#                         SSH_ORIGINAL_COMMAND (the forced command ignores it
+#                         as a command).
+#   prod, release-prod.sh: arguments "<tag> <sha>".
+#   old callers:          just "<sha>" (or nothing). Still accepted.
+# With a name and a 40-hex sha, the receiver writes deployed.txt into the new
+# theme: "name=<branch or tag>" and "sha=<sha>". The theme shows it on dev.
 set -euo pipefail
 umask 022
 
@@ -16,22 +25,74 @@ LIVE_DIR="$THEMES_DIR/$THEME_SLUG"
 RELEASES="$HOME/theme-releases"              # same filesystem, not web-served
 KEEP=5                                       # old releases kept for rollback
 MAX_BYTES=$((50 * 1024 * 1024))
+MARKER="deployed.txt"
 
 die() { echo "gz-theme-receive: $*" >&2; exit 1; }
 
-# Commit id for the log only: from $1 (manual) or the ssh command (forced).
-ref="${1:-${SSH_ORIGINAL_COMMAND:-}}"
-ref="${ref##* }"
-[[ "$ref" =~ ^[0-9a-f]{7,40}$ ]] || ref="unknown"
+# Branch or tag name: letters, digits, . _ / - ; starts with a letter or
+# digit; no "..", no "//", no trailing "/".
+valid_name() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ ]] || return 1
+  [[ "$1" != *..* && "$1" != *//* && "$1" != */ ]]
+}
+
+# Words from the arguments (prod) or from the ssh command (dev forced command).
+if (( $# > 0 )); then
+  words=("$@")
+else
+  # Only the first line would be read below, so refuse any line break.
+  [[ "${SSH_ORIGINAL_COMMAND:-}" != *$'\n'* && "${SSH_ORIGINAL_COMMAND:-}" != *$'\r'* ]] || die "unexpected deploy arguments"
+  read -r -a words <<< "${SSH_ORIGINAL_COMMAND:-}" || true
+fi
+
+ref="unknown"      # commit id for the log
+marker_name=""     # branch or tag written to the marker, if any
+case "${#words[@]}" in
+  0) ;;
+  1)
+    # Old style: a commit id only.
+    if [[ "${words[0]}" =~ ^[0-9a-f]{7,40}$ ]]; then ref="${words[0]}"; fi
+    ;;
+  2)
+    valid_name "${words[0]}" || die "rejected deploy label"
+    [[ "${words[1]}" =~ ^[0-9a-f]{40}$ ]] || die "rejected commit id"
+    marker_name="${words[0]}"
+    ref="${words[1]}"
+    ;;
+  *) die "unexpected deploy arguments" ;;
+esac
+label="${marker_name:+$marker_name @ }$ref"
 
 [[ -d "$THEMES_DIR" ]] || die "themes folder not found: $THEMES_DIR"
 mkdir -p "$RELEASES"
 exec 9>"$RELEASES/.lock"
-flock -n 9 || die "another deploy is running"
+# Wait rather than fail if a cancelled earlier deploy is still finishing.
+flock -w 120 9 || die "another deploy is still running"
 
 stamp="$(date -u +%Y%m%dT%H%M%SZ)-${ref:0:12}"
+# Two deploys in the same second must not share a name.
+n=1
+while [[ -e "$RELEASES/$stamp.previous" || -e "$RELEASES/$stamp.new" ]]; do
+  stamp="$(date -u +%Y%m%dT%H%M%SZ)-${ref:0:12}.~$n"
+  n=$((n + 1))
+done
 work="$(mktemp -d "$RELEASES/.incoming.XXXXXX")"
-trap 'rm -rf "$work"' EXIT
+moved_old=0
+prev=""
+
+cleanup() {
+  local rc=$?
+  # Interrupted between moving the old theme out and the new one in:
+  # put the old theme back so the site is never left without a theme.
+  if (( moved_old )) && [[ ! -e "$LIVE_DIR" && -d "$prev" ]]; then
+    mv "$prev" "$LIVE_DIR" || true
+    echo "gz-theme-receive: deploy interrupted; restored the previous theme" >&2
+  fi
+  rm -rf "$work"
+  exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 143' HUP INT TERM
 
 # 1. Read the package with a size cap.
 head -c $((MAX_BYTES + 1)) > "$work/pkg.tar.gz"
@@ -55,12 +116,22 @@ grep -q 'Theme Name: GreenZeta 2026' "$work/theme/style.css" || die "style.css i
 find "$work/theme" -type d -exec chmod 755 {} +
 find "$work/theme" -type f -exec chmod 644 {} +
 
+# 3b. Marker: only what this deploy says. Anything shipped in the package is removed.
+rm -rf "$work/theme/$MARKER"
+if [[ -n "$marker_name" ]]; then
+  printf 'name=%s\nsha=%s\n' "$marker_name" "$ref" > "$work/theme/$MARKER"
+  chmod 644 "$work/theme/$MARKER"
+fi
+
 # 4. Swap it in. The old copy is kept in ~/theme-releases for rollback.
 mv "$work/theme" "$RELEASES/$stamp.new"
 if [[ -e "$LIVE_DIR" ]]; then
-  mv "$LIVE_DIR" "$RELEASES/$stamp.previous"
+  prev="$RELEASES/$stamp.previous"
+  mv "$LIVE_DIR" "$prev"
+  moved_old=1
 fi
 mv "$RELEASES/$stamp.new" "$LIVE_DIR"
+moved_old=0
 
 # 5. Prune old copies and log.
 shopt -s nullglob
@@ -68,5 +139,5 @@ old=("$RELEASES"/*.previous)          # names start with a UTC timestamp, so glo
 if (( ${#old[@]} > KEEP )); then
   rm -rf -- "${old[@]:0:${#old[@]}-KEEP}"
 fi
-printf '%s deployed %s (%s bytes)\n' "$(date -u +%FT%TZ)" "$ref" "$size" >> "$RELEASES/deploy.log"
-echo "Deployed $ref to $LIVE_DIR"
+printf '%s deployed %s (%s bytes)\n' "$(date -u +%FT%TZ)" "$label" "$size" >> "$RELEASES/deploy.log"
+echo "Deployed $label to $LIVE_DIR"
